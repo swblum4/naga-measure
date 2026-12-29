@@ -97,6 +97,9 @@
   #planView button{margin:8px;align-self:flex-start;background:#fff;color:#222}
   #planView div{flex:1;overflow:auto;touch-action:pan-x pan-y;direction:ltr} #planView img{width:100%;display:block;background:#fff}
   #planView.big img{width:260%}
+  #fieldLoad{position:fixed;inset:0;z-index:80;background:#232931;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center;font-size:21px}
+  #fieldLoad[hidden]{display:none}
+  #fieldVid{width:100%;max-height:80vh} #fieldOk{background:#E4B529;color:#222;max-width:320px}
   .titem{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #EEE;cursor:pointer}
   .titem.act{background:#FDF2D9}
   .titem .tx{flex:1} .titem .tx b{display:block;font-size:15px} .titem .tx small{color:var(--muted);font-size:12px}
@@ -239,6 +242,8 @@
     <div class="hint" id="permState"></div>
     <button class="ghost big" id="bTaskFile" style="margin-top:8px">טעינת רשימת „מה למדוד” מקובץ</button>
     <input id="fileTask" type="file" hidden>
+    <div id="vids" hidden><button class="ghost big" data-v="short" style="margin-top:8px">▶ סרטון הדרכה קצר (חובה)</button><button class="ghost big" data-v="long" style="margin-top:8px">▶ סרטון מלא: התאמה והקלטה</button></div>
+    <div id="fieldLoad" hidden><div id="fieldMsg"></div><video id="fieldVid" controls playsinline hidden></video><button id="fieldOk" class="big" hidden>סגירה</button></div>
   </div>
   <div class="card">
     <div class="row" style="margin-bottom:6px"><b style="flex:1">להמשיך מדידה</b></div>
@@ -686,6 +691,36 @@ async function importPack(pack){
 }
 function history_replace(){ window.history.replaceState(null, '', location.pathname); }
 window.addEventListener('hashchange', importTasks);
+/* ערכת שטח מהברקוד: #p=שם.מפתח — רשימות מוצפנות + סרטונים, נשמר בטאבלט לעבודה בלי אינטרנט */
+const fieldShow = (msg, done)=>{ $('fieldLoad').hidden = false; $('fieldVid').hidden = true; $('fieldMsg').textContent = msg; $('fieldOk').hidden = !done; };
+async function showVidButtons(){ $('vids').hidden = !(await idbGet('photos','vid_short')); }
+async function loadField(){
+  const m = location.hash.match(/^#p=([a-z0-9]+)\.([A-Za-z0-9_-]+)$/); if(!m) return;
+  try{
+    fieldShow('טוען את רשימות המדידה… לא לסגור ולא להתנתק');
+    const get = async u=>{ const r = await fetch(u, {cache:'no-store'}); if(!r.ok) throw new Error(u+' '+r.status); return r; };
+    const buf = new Uint8Array(await (await get('data/'+m[1]+'.bin')).arrayBuffer());
+    const raw = Uint8Array.from(atob(m[2].replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const pack = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:buf.slice(0,12)}, key, buf.slice(12))));
+    await importPack(pack);
+    for(const v of ['short','long']){
+      fieldShow('טוען סרטון הדרכה '+(v==='short'?'1':'2')+' מתוך 2…');
+      await idbPut('photos', {id:'vid_'+v, data: await (await get('video/'+v+'.mp4')).blob()});
+    }
+    if(navigator.serviceWorker) await navigator.serviceWorker.ready;
+    if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+    window.history.replaceState(null, '', location.pathname);
+    await refreshStartLists(); await showVidButtons();
+    fieldShow('✅ הכל שמור בטאבלט: '+pack.jobs.length+' משימות ושני סרטונים. אפשר להתנתק מהאינטרנט.', true);
+  }catch(e){ console.error(e); fieldShow('❌ הטעינה לא הושלמה. לבדוק שיש אינטרנט ולסרוק שוב.', true); }
+}
+window.addEventListener('hashchange', loadField);
+$('fieldOk').onclick = ()=>{ $('fieldLoad').hidden = true; $('fieldVid').pause(); };
+document.querySelectorAll('#vids button').forEach(b=> b.onclick = async ()=>{
+  const r = await idbGet('photos','vid_'+b.dataset.v); if(!r) return;
+  fieldShow('', true); const v = $('fieldVid'); v.hidden = false; v.src = URL.createObjectURL(r.data); v.play().catch(()=>{});
+});
 $('bTaskFile').onclick = ()=> $('fileTask').click();
 $('fileTask').onchange = async e=>{
   const f = e.target.files && e.target.files[0]; if(!f) return;
@@ -2000,7 +2035,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '29.12.2026 ה';
+const APP_VERSION = '29.12.2026 ו';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
@@ -2153,7 +2188,7 @@ if('serviceWorker' in navigator){
 /* ---------- אתחול ---------- */
 window.addEventListener('error', e=>{ try{ toast('שגיאה: '+(e.message||'לא ידועה')); }catch(_){} });
 $('verLbl').textContent = 'גרסה '+APP_VERSION+' · רשימת מה למדוד';
-openDB().then(refreshStartLists).then(importTasks);
+openDB().then(refreshStartLists).then(importTasks).then(showVidButtons).then(loadField);
 </script>
 </body>
 </html>
