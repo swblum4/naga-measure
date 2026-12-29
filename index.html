@@ -226,10 +226,12 @@
     <button class="go big" id="bNew">מדידה חדשה</button>
   </div>
   <div class="card" id="setupCard">
-    <b>הכנת הטאבלט (פעם אחת)</b>
+    <b>הכנת הטאבלט</b>
     <button class="ghost big" id="bPerm" style="margin-top:8px">1. אישור מצלמה, מיקרופון ושמירה</button>
     <button class="ghost big" id="bPermMeter" style="margin-top:8px">2. חיבור מד הלייזר</button>
     <div class="hint" id="permState"></div>
+    <button class="ghost big" id="bTaskFile" style="margin-top:8px">טעינת רשימת „מה למדוד” מקובץ</button>
+    <input id="fileTask" type="file" hidden>
   </div>
   <div class="card">
     <div class="row" style="margin-bottom:6px"><b style="flex:1">להמשיך מדידה</b></div>
@@ -656,6 +658,13 @@ async function importTasks(){
 }
 function history_replace(){ window.history.replaceState(null, '', location.pathname); }
 window.addEventListener('hashchange', importTasks);
+$('bTaskFile').onclick = ()=> $('fileTask').click();
+$('fileTask').onchange = async e=>{
+  const f = e.target.files && e.target.files[0]; if(!f) return;
+  const m = (await f.text()).match(/#task=[A-Za-z0-9_-]+/);
+  if(m){ window.history.replaceState(null, '', location.pathname+m[0]); await importTasks(); } else toast('בקובץ הזה אין רשימת מדידה');
+  e.target.value = '';
+};
 
 /* ---------- הכנת הטאבלט: הרשאות מראש ---------- */
 $('bPerm').onclick = async ()=>{
@@ -1027,7 +1036,11 @@ function resize(){
 addEventListener('resize', resize);
 if(window.ResizeObserver) new ResizeObserver(()=>{ if(!$('screenMain').hidden) resize(); }).observe($('stage'));
 
+// יומן שימוש (לשיפור הנוחות): נשמר במדידה ויוצא בקובץ הנתונים
+function logEv(t){ if(!DOC) return; const L = DOC.data.log || (DOC.data.log=[]); L.push([new Date().toTimeString().slice(0,8), t]); if(L.length>600) L.shift(); scheduleSave(); }
+for(const [id,name] of [['bUndo','ביטול'],['bRedo','חזרה'],['qDel','מחיקת אלמנט'],['tEraser','מחק'],['bCam','מצלמה'],['bClose2','סיים ושלח']]) document.addEventListener('click', e=>{ if(e.target.closest && e.target.closest('#'+id)) logEv(name); }, true);
 function toast(t){
+  logEv(t);
   const el=$('toast'); el.textContent=t; el.classList.add('show');
   clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),2600);
 }
@@ -1953,7 +1966,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '29.12.2026 ג';
+const APP_VERSION = '29.12.2026 ד';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
