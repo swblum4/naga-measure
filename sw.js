@@ -2,7 +2,7 @@
 // לקח 16.9.2026: cache-first עם שם קבוע הגיש גרסה ישנה לנצח. לכן:
 //   1. index.html (וניווט) = רשת-קודם, מטמון רק כשאין רשת.
 //   2. שם-המטמון משתנה בכל פרסום ⇐ המטמון הישן נמחק ב-activate.
-const CACHE = 'miki-measure-2026-09-17a';
+const CACHE = 'miki-measure-2026-12-29a';
 const CORE = [
   './',
   './index.html',
@@ -35,7 +35,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
 
-  const isApp = e.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
+  // רק האפליקציה עצמה; דף אחר (meter-test.html) לא דורס את index.html במטמון
+  const isApp = url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
   if (isApp) {
     // רשת-קודם: כל פתיחה עם אינטרנט מביאה את הגרסה העדכנית; בלי אינטרנט — מהמטמון
     e.respondWith(
