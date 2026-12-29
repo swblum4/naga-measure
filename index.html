@@ -90,6 +90,13 @@
   #taskPanel .thead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #EEE} #taskPanel .thead b{flex:1}
   #taskPanel .thead button{background:#F1F3F5;color:#222}
   #taskList{overflow-y:auto;flex:1}
+  .tnote{padding:10px 12px;background:#FBEAE8;color:#8C2A20;font-size:13.5px;line-height:1.45}
+  .tplan{display:block;width:100%;border-bottom:2px solid #EEE;cursor:zoom-in}
+  .tclr{background:#F1F3F5;color:#8A929A;padding:4px 9px}
+  #planView{position:fixed;inset:0;z-index:70;background:#111;display:flex;flex-direction:column}
+  #planView button{margin:8px;align-self:flex-start;background:#fff;color:#222}
+  #planView div{flex:1;overflow:auto;touch-action:pan-x pan-y;direction:ltr} #planView img{width:100%;display:block;background:#fff}
+  #planView.big img{width:260%}
   .titem{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #EEE;cursor:pointer}
   .titem.act{background:#FDF2D9}
   .titem .tx{flex:1} .titem .tx b{display:block;font-size:15px} .titem .tx small{color:var(--muted);font-size:12px}
@@ -341,6 +348,7 @@
     <div id="gridLbl" hidden></div>
     <button id="taskBtn" hidden></button>
     <div id="taskPanel" hidden><div class="thead"><b>מה למדוד</b><button id="taskClose">סגירה</button></div><div id="taskList"></div></div>
+    <div id="planView" hidden><button id="planClose">סגירה</button><div><img id="planImg" alt="תוכנית"></div></div>
     <div id="meterBar" hidden><span id="meterVal"></span><button id="meterX" title="ביטול המידה">✕</button></div>
     <div id="quick">
       <div class="qrow">
@@ -540,7 +548,7 @@ async function refreshStartLists(){
   function makeRow(d, onClick){
     const h = d.data.header;
     const row = document.createElement('div'); row.className='listitem';
-    row.innerHTML = `<div class="meta"><b>${esc(docTitle(h))}${isPending(d)?'<button class="pending" title="סימון ידני כנשלח">ממתין לשליחה · סמן כנשלח</button>':''}</b><small>${h.date} · סבב ${d.data.rounds.length}</small></div>`;
+    row.innerHTML = `<div class="meta"><b>${esc(docTitle(h))}${isPending(d)?'<button class="pending" title="סימון ידני כנשלח">ממתין לשליחה · סמן כנשלח</button>':''}</b><small>${d.data.task ? '📋 '+d.data.task.filter(t=>t.cm!=null).length+' מתוך '+d.data.task.length+' מידות · ' : ''}${h.date} · סבב ${d.data.rounds.length}</small></div>`;
     row.onclick = onClick;
     const mark = row.querySelector('.pending');
     if(mark) mark.onclick = e=>{ e.stopPropagation(); d.data.shared_at = new Date().toISOString(); d.data.shared_via='manual'; d.data.edited_after_share=false; idbPut('docs', d).then(refreshStartLists); };
@@ -613,13 +621,21 @@ function renderTask(){
   $('taskBtn').hidden = false;
   $('taskBtn').textContent = '📋 מה למדוד · ' + t.filter(x=>x.cm!=null).length + '/' + t.length;
   const box = $('taskList'); box.innerHTML = '';
+  if(DOC.data.task_note){ const n = document.createElement('div'); n.className = 'tnote'; n.textContent = '⚠️ ' + DOC.data.task_note; box.appendChild(n); }
+  for(const pid of DOC.data.task_plans||[]){
+    const im = document.createElement('img'); im.className = 'tplan'; im.alt = 'תוכנית';
+    idbGet('photos', pid).then(r=>{ if(r) im.src = r.data; });
+    im.onclick = ()=>{ $('planImg').src = im.src; $('planView').classList.remove('big'); $('planView').hidden = false; };
+    box.appendChild(im);
+  }
   t.forEach((x,i)=>{
     const row = document.createElement('div'); row.className = 'titem' + (i===taskAct ? ' act' : '');
     const diff = x.cm!=null && x.p!=null && Math.abs(x.cm-x.p) > 1;
     row.innerHTML = `<div class="tx"><b>${esc(x.l)}</b><small>${esc(x.h||'')}</small></div>
-      <div class="tv ${diff?'diff':''}">${x.cm!=null ? cmToUnit(x.cm) : '—'}<small>${x.p!=null ? 'בתוכנית '+cmToUnit(x.p) : ''}</small></div>`;
+      ${x.cm!=null ? '<button class="tclr" title="מחיקת המידה">✕</button>' : ''}<div class="tv ${diff?'diff':''}">${x.cm!=null ? cmToUnit(x.cm) : '—'}<small>${x.p!=null ? 'בתוכנית '+cmToUnit(x.p) : ''}</small></div>`;
     row.onclick = e=>{
       // הקשה על הערך = הקלדה ידנית; על השם = בחירה למד
+      if(e.target.closest('.tclr')){ x.cm = null; delete x.source; taskAct = i; scheduleSave(); renderTask(); return; }
       if(e.target.closest('.tv')){ const v = prompt(x.l+' (להקליד מידה)', x.cm!=null ? cmToUnit(x.cm) : ''); if(v===null) return; const cm = unitToCm(v.replace(',', '.')); if(cm!=null && cm>0) taskSet(i, cm, 'typed'); return; }
       taskAct = i; renderTask();
     };
@@ -635,34 +651,49 @@ function taskSet(i, cm, source){
   scheduleSave(); renderTask();
 }
 $('taskBtn').onclick = ()=>{ const t = taskRows(); if(taskAct<0) taskAct = t.findIndex(x=>x.cm==null); closeQuick({commit:true}); $('taskPanel').hidden = false; renderTask(); };
+$('planClose').onclick = ()=>{ $('planView').hidden = true; };
+$('planImg').onclick = ()=> $('planView').classList.toggle('big');
 $('taskClose').onclick = ()=>{ $('taskPanel').hidden = true; };
 async function importTasks(){
   const m = location.hash.match(/#task=([A-Za-z0-9_-]+)/); if(!m) return;
   history_replace();
   try{
     const bytes = Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
-    const pack = JSON.parse(new TextDecoder().decode(bytes));
+    await importPack(JSON.parse(new TextDecoder().decode(bytes)));
+  }catch(e){ console.error(e); toast('הקישור של המשימה לא תקין'); }
+}
+async function importPack(pack){
     const have = new Set((await idbAll('docs')).map(d=>d.data.header.task_key));
     let added = 0;
     for(const [k,job] of pack.jobs.entries()){
       const key = pack.site+'|'+job.title;
-      if(have.has(key)) continue;
+      if(have.has(key)){
+        // כבר קיים: משלימים תוכנית והערה בלי לגעת במידות
+        const old = (await idbAll('docs')).find(d=>d.data.header.task_key===key);
+        if(old && job.plans && !(old.data.task_plans||[]).length){ old.data.task_plans=[]; for(const img of job.plans){ const pid=uid(); await idbPut('photos',{id:pid,data:img}); old.data.task_plans.push(pid); } old.data.task_note=job.note||''; await idbPut('docs', old); added++; }
+        continue;
+      }
       const d = newDoc({title:job.title, client:job.title, space:'', space_type:'other', what_we_build:'', date:todayStr(), device:'task', task_key:key});
       d.data.task = job.items.map(x=>({l:x.l, p:x.p==null?null:x.p, h:x.h||'', cm:null}));
+      d.data.task_note = job.note || '';
+      d.data.task_plans = [];
+      for(const img of job.plans||[]){ const pid = uid(); await idbPut('photos', {id:pid, data:img}); d.data.task_plans.push(pid); }
       d.updatedAt = Date.now() - k;
       await idbPut('docs', d); added++;
     }
     await refreshStartLists();
     toast(added ? added+' משימות מדידה נוספו. לבחור ברשימה „להמשיך מדידה”' : 'המשימות כבר נמצאות ברשימה');
-  }catch(e){ console.error(e); toast('הקישור של המשימה לא תקין'); }
 }
 function history_replace(){ window.history.replaceState(null, '', location.pathname); }
 window.addEventListener('hashchange', importTasks);
 $('bTaskFile').onclick = ()=> $('fileTask').click();
 $('fileTask').onchange = async e=>{
   const f = e.target.files && e.target.files[0]; if(!f) return;
-  const m = (await f.text()).match(/#task=[A-Za-z0-9_-]+/);
-  if(m){ window.history.replaceState(null, '', location.pathname+m[0]); await importTasks(); } else toast('בקובץ הזה אין רשימת מדידה');
+  const text = await f.text();
+  const m = text.match(/#task=[A-Za-z0-9_-]+/);
+  if(text.trim().startsWith('{')){ try{ await importPack(JSON.parse(text)); }catch(err){ console.error(err); toast('הקובץ לא תקין'); } }
+  else if(m){ window.history.replaceState(null, '', location.pathname+m[0]); await importTasks(); }
+  else toast('בקובץ הזה אין רשימת מדידה');
   e.target.value = '';
 };
 
@@ -1739,6 +1770,9 @@ function meterData(bytes){
     if(crc8(buf.slice(0,total-1))!==buf[total-1]){ buf.shift(); continue; }
     const f = buf.splice(0,total);
     if(cmd && f[1]===0x55 && f[3]===0x06 && f.length>=12){
+      const sig = f.join(), now = Date.now();
+      if(sig===meter.lastSig && now-meter.lastAt<1500) continue;
+      meter.lastSig = sig; meter.lastAt = now;
       const m = new DataView(new Uint8Array(f.slice(7,11)).buffer).getFloat32(0,true);
       if(isFinite(m) && m>0 && m<200) meterValue(Math.round(m*1000)/10);
     }
@@ -1775,7 +1809,7 @@ function meterState(cls){ $('bMeter').classList.remove('live','busy'); if(cls) $
 async function meterOpen(){
   const server = await meter.dev.gatt.connect();
   const ch = await (await server.getPrimaryService(GLM_SVC)).getCharacteristic(GLM_CHR);
-  ch.addEventListener('characteristicvaluechanged', e=> meterData(new Uint8Array(e.target.value.buffer)));
+  ch.oncharacteristicvaluechanged = e=> meterData(new Uint8Array(e.target.value.buffer));
   meter.buf = [];
   await ch.startNotifications();
   const on = new Uint8Array(GLM_AUTOSYNC);
@@ -1966,7 +2000,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '29.12.2026 ד';
+const APP_VERSION = '29.12.2026 ה';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
