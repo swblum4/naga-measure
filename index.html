@@ -79,6 +79,13 @@
   header.appbar button.go{background:var(--yellow);color:#221B00}
   button.ico{padding:0;width:calc(38px*var(--ui));height:calc(38px*var(--ui));display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
   button.ico svg{width:calc(22px*var(--ui));height:calc(22px*var(--ui))}
+  #bMeter{position:relative}
+  #bMeter i{position:absolute;top:4px;inset-inline-end:4px;width:9px;height:9px;border-radius:50%;background:#B9C0C7}
+  #bMeter.live i{background:#1E9E4A}
+  #bMeter.busy i{background:var(--yellow)}
+  #meterBar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;
+    background:var(--slate);color:#fff;border-radius:12px;padding:8px 14px;font-weight:700;font-size:16px;white-space:nowrap;box-shadow:0 3px 12px rgba(0,0,0,.25)}
+  #meterBar button{background:#ffffff22;color:#fff;padding:5px 10px}
   .brand{font-weight:700;font-size:14px;letter-spacing:-.2px;margin-inline-end:2px;white-space:nowrap;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .brand small{display:block;font-weight:400;font-size:10px;color:#7C858E;margin-top:-2px}
   #toolbar{background:#fff;color:#333;border-bottom:1px solid #E3E6EA;flex:0 0 auto;display:flex;gap:2px;align-items:center;
@@ -242,6 +249,11 @@
     <div class="segbtns"><button data-ui="1" class="segUI">רגיל</button><button data-ui="1.25" class="segUI">גדול</button><button data-ui="1.5" class="segUI">ענק</button></div>
   </div>
   <div class="card">
+    <b>מד לייזר</b>
+    <div class="switchrow"><span class="lbl">אחרי מדידה לעבור לקו הבא בלי מידה</span><div class="sw" data-k="meterNext"><i></i></div></div>
+    <div class="switchrow"><span class="lbl">כשהמד מחובר: בלי מקלדת אחרי קו חדש</span><div class="sw" data-k="meterNoKeyboard"><i></i></div></div>
+  </div>
+  <div class="card">
     <b>כלים</b>
     <div id="toolSettings"></div>
   </div>
@@ -259,6 +271,7 @@
   <header class="appbar">
     <button id="bHome" class="ico" title="חזרה"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     <div class="brand" id="hdrTitle">—<small id="hdrSub"></small></div>
+    <button id="bMeter" class="ico" title="מד לייזר" hidden><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10 6.5h4"/><path d="M12 12l2.5 4h-5z"/></svg><i></i></button>
     <button id="bUndo" class="ico" title="ביטול"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/><path d="M9 12h7a4 4 0 0 1 0 8h-2"/></svg></button>
     <button id="bRedo" class="ico" title="חזרה על פעולה"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/><path d="M15 12H8a4 4 0 0 0 0 8h2"/></svg></button>
     <button id="bChecklist" hidden>רשימה</button>
@@ -307,6 +320,7 @@
     <canvas id="cv"></canvas>
     <div id="zoomBtns"><button id="zIn" title="הגדלה"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="2.4"/></svg></button><button id="zOut" title="הקטנה"><svg viewBox="0 0 24 24"><path d="M5 12h14" stroke-width="2.4"/></svg></button></div>
     <div id="gridLbl" hidden></div>
+    <div id="meterBar" hidden><span id="meterVal"></span><button id="meterX" title="ביטול המידה">✕</button></div>
     <div id="quick">
       <div class="qrow">
         <div class="qbubble">
@@ -413,6 +427,7 @@ const DEFAULT_SETTINGS = {
   rule_R1:true, rule_R2:true, rule_R3:true, rule_R4:true, rule_R5:true,
   rule_R6:true, rule_R7:true, rule_R8:true,
   checklistOnClose:true,
+  meterNext:true, meterNoKeyboard:true,
 };
 let SET = loadSettings();
 function loadSettings(){
@@ -577,6 +592,7 @@ function renderSettings(){
   }
   document.querySelectorAll('#screenSettings .sw').forEach(sw=>{
     const k = sw.dataset.k;
+    sw.classList.toggle('on', !!SET[k]);
     sw.onclick = ()=>{
       SET[k] = !SET[k]; sw.classList.toggle('on', SET[k]); saveSettings();
       applyToolVisibility(); toast('נשמר');
@@ -625,6 +641,7 @@ function refreshHeader(){
   $('hdrTitle').innerHTML = esc(docTitle(DOC.data.header))+'<small>'+DOC.data.header.date+' · סבב '+activeRound+(DOC.data.hide_numbers ? ' · מספרים מוסתרים' : '')+'</small>';
 }
 function openMain(){
+  takePending();
   migrateDoc(DOC.data);
   history = []; redoStack = [];   // היסטוריה היא של מסמך אחד
   applyToolVisibility();
@@ -1337,7 +1354,7 @@ function addWall(a,bRaw){
   const wl = {id:letter, from:ai, to:bi, length:null, condition:'unknown', photos:[], _round:activeRound};
   DOC.data.walls.push(wl);
   scheduleSave(); draw();
-  if(SET.dimAfterLine!==false) openQuick('wall', wl, {fresh:true});
+  if(SET.dimAfterLine!==false) openQuick('wall', wl, meter.live && SET.meterNoKeyboard ? {fresh:true, focus:false} : {fresh:true});
 }
 function nearestWallToPoint(w, tol){
   let best=null, bd=1e9;
@@ -1392,6 +1409,10 @@ function closeDimBox(){ closeQuick(); }
 
 /* ---------- בחירה (הקשה) ---------- */
 function hitTest(w){
+  const hh0 = meter.pending!=null ? hitTestHeight(w) : null;
+  if(hh0) return meterApply('height', hh0, takePending());
+  const wl0 = meter.pending!=null ? nearestWallToPoint(w, 24/view.s) : null;
+  if(wl0) return meterApply('wall', wl0, takePending());
   const tn = hitTestText(w); if(tn) return openQuick('note', tn);
   const hh = hitTestHeight(w); if(hh) return openQuick('height', hh);
   const wl = nearestWallToPoint(w, 18/view.s); if(wl) openQuick('wall', wl);
@@ -1573,6 +1594,88 @@ function placeHeight(w){
   openQuick('height', hh, {fresh:true});
 }
 
+/* =========================================================
+   מד לייזר Bosch GLM 50-27 C ב-Bluetooth LE (29.12.2026)
+   פרוטוקול לפי github.com/matom-642/Bosch-GLM-BLE (BSD-3): לחיצה במד ⇐ C0 55, סוג 06, float32 LE במטרים בבתים 7-10
+   ========================================================= */
+const GLM_SVC='02a6c0d0-0451-4000-b000-fb3210111989', GLM_CHR='02a6c0d1-0451-4000-b000-fb3210111989';
+const GLM_AUTOSYNC=[0xC0,0x55,0x02,0x01,0x00,0x1A];
+const meter = {dev:null, live:false, pending:null, buf:[], tries:0, timer:null};
+function crc8(b){ let c=0xAA; for(const x of b){ c^=x; for(let i=0;i<8;i++) c = c&0x80 ? ((c<<1)^0xA6)&255 : (c<<1)&255; } return c; }
+function meterData(bytes){
+  const buf = meter.buf; buf.push(...bytes);
+  while(buf.length>=3){
+    const cmd = buf[0]===0xC0;
+    if(!cmd && buf[0]>0x1F){ buf.shift(); continue; }
+    const total = cmd ? buf[2]+4 : buf[1]+3;
+    if(buf.length<total) break;
+    if(crc8(buf.slice(0,total-1))!==buf[total-1]){ buf.shift(); continue; }
+    const f = buf.splice(0,total);
+    if(cmd && f[1]===0x55 && f[3]===0x06 && f.length>=12){
+      const m = new DataView(new Uint8Array(f.slice(7,11)).buffer).getFloat32(0,true);
+      if(isFinite(m) && m>0 && m<200) meterValue(Math.round(m*1000)/10);
+    }
+  }
+}
+function meterText(cm){ return cmToUnit(cm)+' '+(SET.units==='mm'?'מ״מ':'ס״מ'); }
+function meterValue(cm){
+  if(!DOC || $('screenMain').hidden){ toast('התקבלה מידה '+meterText(cm)+' — לפתוח מדידה'); return; }
+  if(quick && (quick.kind==='wall' || quick.kind==='height')){
+    const {kind, ref} = quick; closeQuick(); meterApply(kind, ref, cm);
+  } else {
+    meter.pending = cm; $('meterVal').textContent = meterText(cm)+' — להקיש על קו'; $('meterBar').hidden = false;
+  }
+  if(navigator.vibrate) navigator.vibrate(25);
+}
+function takePending(){ const cm = meter.pending; meter.pending = null; $('meterBar').hidden = true; return cm; }
+function meterApply(kind, ref, cm){
+  const raw = String(cmToUnit(cm));
+  pushHistory();
+  if(kind==='wall'){ applyWallLength(ref, cm, raw); ref.length.source = 'meter'; }
+  else ref.value = {cm, status:'measured', source:'meter', raw, round:activeRound};
+  scheduleSave(); draw();
+  toast((kind==='wall' ? 'קיר '+ref.id+': ' : 'H= ')+meterText(cm));
+  if(kind==='wall' && SET.meterNext){
+    const ws = DOC.data.walls, i = ws.indexOf(ref);
+    const next = [...ws.slice(i+1), ...ws.slice(0,i)].find(w=>!w.length || w.length.cm==null);
+    if(next) openQuick('wall', next, {focus:false});
+  }
+}
+$('meterX').onclick = ()=> takePending();
+function meterState(cls){ $('bMeter').classList.remove('live','busy'); if(cls) $('bMeter').classList.add(cls); }
+async function meterOpen(){
+  const server = await meter.dev.gatt.connect();
+  const ch = await (await server.getPrimaryService(GLM_SVC)).getCharacteristic(GLM_CHR);
+  ch.addEventListener('characteristicvaluechanged', e=> meterData(new Uint8Array(e.target.value.buffer)));
+  meter.buf = [];
+  await ch.startNotifications();
+  const on = new Uint8Array(GLM_AUTOSYNC);
+  await (ch.writeValueWithResponse ? ch.writeValueWithResponse(on) : ch.writeValue(on));
+  meter.live = true; meter.tries = 0; meterState('live');
+}
+function meterRetry(){
+  clearTimeout(meter.timer);
+  if(!meter.dev || meter.tries>=40){ meterState(''); return; }   // כ-2 דקות, אחר כך לחיצה על הכפתור
+  meterState('busy');
+  meter.timer = setTimeout(async ()=>{ meter.tries++; try{ await meterOpen(); toast('המד חזר'); }catch(_){ meterRetry(); } }, 3000);
+}
+function meterLost(){ if(!meter.live) return; meter.live = false; toast('המד התנתק. ההקלדה עובדת כרגיל'); meterRetry(); }
+$('bMeter').onclick = async ()=>{
+  if(meter.live){
+    if(!confirm('לנתק את המד?')) return;
+    meter.live = false; meter.dev.gatt.disconnect(); meter.dev = null; meterState(''); return;
+  }
+  clearTimeout(meter.timer); meter.tries = 0;
+  try{
+    meterState('busy');
+    if(meter.dev){ try{ await meterOpen(); toast('המד מחובר'); return; }catch(_){ meter.dev = null; } }
+    meter.dev = await navigator.bluetooth.requestDevice({filters:[{services:[GLM_SVC]},{namePrefix:'Bosch'},{namePrefix:'GLM'}], optionalServices:[GLM_SVC]});
+    meter.dev.addEventListener('gattserverdisconnected', meterLost);
+    await meterOpen(); toast('המד מחובר. למדוד בכפתור האדום');
+  }catch(e){ meterState(''); if(e.name!=='NotFoundError') toast('המד לא התחבר: '+e.message); }
+};
+$('bMeter').hidden = !navigator.bluetooth;
+
 /* ---------- הכתבה ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec=null;
@@ -1725,7 +1828,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '16.9.2026 ו';
+const APP_VERSION = '29.12.2026 א';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
@@ -1863,7 +1966,7 @@ if('serviceWorker' in navigator){
 
 /* ---------- אתחול ---------- */
 window.addEventListener('error', e=>{ try{ toast('שגיאה: '+(e.message||'לא ידועה')); }catch(_){} });
-$('verLbl').textContent = 'גרסה '+APP_VERSION+' · סרגל מהיר, גריד, זום';
+$('verLbl').textContent = 'גרסה '+APP_VERSION+' · מד לייזר';
 openDB().then(refreshStartLists);
 </script>
 </body>
