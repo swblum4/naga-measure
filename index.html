@@ -85,6 +85,16 @@
   #bMeter.busy i{background:var(--yellow)}
   #meterBar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;
     background:var(--slate);color:#fff;border-radius:12px;padding:8px 14px;font-weight:700;font-size:16px;white-space:nowrap;box-shadow:0 3px 12px rgba(0,0,0,.25)}
+  #taskBtn{position:absolute;top:8px;right:10px;z-index:19;background:var(--yellow);color:#221B00;font-weight:700;box-shadow:0 3px 10px rgba(0,0,0,.2)}
+  #taskPanel{position:absolute;top:0;bottom:0;right:0;width:min(340px,82%);z-index:26;background:#fff;box-shadow:-4px 0 18px rgba(0,0,0,.2);display:flex;flex-direction:column;direction:rtl}
+  #taskPanel .thead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #EEE} #taskPanel .thead b{flex:1}
+  #taskPanel .thead button{background:#F1F3F5;color:#222}
+  #taskList{overflow-y:auto;flex:1}
+  .titem{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #EEE;cursor:pointer}
+  .titem.act{background:#FDF2D9}
+  .titem .tx{flex:1} .titem .tx b{display:block;font-size:15px} .titem .tx small{color:var(--muted);font-size:12px}
+  .titem .tv{font-weight:700;font-size:17px;color:#1E7E34;text-align:center;min-width:64px}
+  .titem .tv.diff{color:#B9382B} .titem .tv small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
   #meterBar button{background:#ffffff22;color:#fff;padding:5px 10px}
   .brand{font-weight:700;font-size:14px;letter-spacing:-.2px;margin-inline-end:2px;white-space:nowrap;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .brand small{display:block;font-weight:400;font-size:10px;color:#7C858E;margin-top:-2px}
@@ -327,6 +337,8 @@
     <canvas id="cv"></canvas>
     <div id="zoomBtns"><button id="zIn" title="הגדלה"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="2.4"/></svg></button><button id="zOut" title="הקטנה"><svg viewBox="0 0 24 24"><path d="M5 12h14" stroke-width="2.4"/></svg></button></div>
     <div id="gridLbl" hidden></div>
+    <button id="taskBtn" hidden></button>
+    <div id="taskPanel" hidden><div class="thead"><b>מה למדוד</b><button id="taskClose">סגירה</button></div><div id="taskList"></div></div>
     <div id="meterBar" hidden><span id="meterVal"></span><button id="meterX" title="ביטול המידה">✕</button></div>
     <div id="quick">
       <div class="qrow">
@@ -541,7 +553,7 @@ async function refreshStartLists(){
   }
 }
 function esc(s){ return (s||'').replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-function hasContent(d){ const x=d.data; return !!(x.walls.length||x.ink.length||x.heights.length||x.notes.length||x.photos.some(p=>p.at)); }
+function hasContent(d){ const x=d.data; return !!((x.task && x.task.some(t=>t.cm!=null)) || x.walls.length||x.ink.length||x.heights.length||x.notes.length||x.photos.some(p=>p.at)); }
 function isPending(d){ return hasContent(d) && (d.data.shared_at===null || !!d.data.edited_after_share); }   // מסמכים מלפני הגרסה (undefined) לא מסומנים
 let onlineT = null, lastOnlineN = -1;
 window.addEventListener('offline', ()=>{ lastOnlineN = -1; });
@@ -589,6 +601,61 @@ function startMeasure(photo){
 }
 $('bNewStart').onclick = ()=> startMeasure(false);
 $('bNewPhoto').onclick = ()=> startMeasure(true);
+
+/* ---------- משימת מדידה: „מה למדוד” (מגיעה בקישור, לא נשמרת באתר) ---------- */
+let taskAct = -1;
+function taskRows(){ return DOC && DOC.data.task; }
+function renderTask(){
+  const t = taskRows();
+  if(!t){ $('taskBtn').hidden = true; $('taskPanel').hidden = true; return; }
+  $('taskBtn').hidden = false;
+  $('taskBtn').textContent = '📋 מה למדוד · ' + t.filter(x=>x.cm!=null).length + '/' + t.length;
+  const box = $('taskList'); box.innerHTML = '';
+  t.forEach((x,i)=>{
+    const row = document.createElement('div'); row.className = 'titem' + (i===taskAct ? ' act' : '');
+    const diff = x.cm!=null && x.p!=null && Math.abs(x.cm-x.p) > 1;
+    row.innerHTML = `<div class="tx"><b>${esc(x.l)}</b><small>${esc(x.h||'')}</small></div>
+      <div class="tv ${diff?'diff':''}">${x.cm!=null ? cmToUnit(x.cm) : '—'}<small>${x.p!=null ? 'בתוכנית '+cmToUnit(x.p) : ''}</small></div>`;
+    row.onclick = e=>{
+      // הקשה על הערך = הקלדה ידנית; על השם = בחירה למד
+      if(e.target.closest('.tv')){ const v = prompt(x.l+' (להקליד מידה)', x.cm!=null ? cmToUnit(x.cm) : ''); if(v===null) return; const cm = unitToCm(v.replace(',', '.')); if(cm!=null && cm>0) taskSet(i, cm, 'typed'); return; }
+      taskAct = i; renderTask();
+    };
+    box.appendChild(row);
+  });
+  const act = box.querySelector('.act'); if(act) act.scrollIntoView({block:'nearest'});
+}
+function taskSet(i, cm, source){
+  const t = taskRows(); if(!t || !t[i]) return;
+  t[i].cm = cm; t[i].source = source; t[i].at = new Date().toISOString();
+  if(DOC.data.shared_at) DOC.data.edited_after_share = true;
+  const n = t.findIndex((x,k)=>k>i && x.cm==null); taskAct = n>=0 ? n : t.findIndex(x=>x.cm==null);
+  scheduleSave(); renderTask();
+}
+$('taskBtn').onclick = ()=>{ const t = taskRows(); if(taskAct<0) taskAct = t.findIndex(x=>x.cm==null); closeQuick({commit:true}); $('taskPanel').hidden = false; renderTask(); };
+$('taskClose').onclick = ()=>{ $('taskPanel').hidden = true; };
+async function importTasks(){
+  const m = location.hash.match(/#task=([A-Za-z0-9_-]+)/); if(!m) return;
+  history_replace();
+  try{
+    const bytes = Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+    const pack = JSON.parse(new TextDecoder().decode(bytes));
+    const have = new Set((await idbAll('docs')).map(d=>d.data.header.task_key));
+    let added = 0;
+    for(const [k,job] of pack.jobs.entries()){
+      const key = pack.site+'|'+job.title;
+      if(have.has(key)) continue;
+      const d = newDoc({title:job.title, client:job.title, space:'', space_type:'other', what_we_build:'', date:todayStr(), device:'task', task_key:key});
+      d.data.task = job.items.map(x=>({l:x.l, p:x.p==null?null:x.p, h:x.h||'', cm:null}));
+      d.updatedAt = Date.now() - k;
+      await idbPut('docs', d); added++;
+    }
+    await refreshStartLists();
+    toast(added ? added+' משימות מדידה נוספו. לבחור ברשימה „להמשיך מדידה”' : 'המשימות כבר נמצאות ברשימה');
+  }catch(e){ console.error(e); toast('הקישור של המשימה לא תקין'); }
+}
+function history_replace(){ window.history.replaceState(null, '', location.pathname); }
+window.addEventListener('hashchange', importTasks);
 
 /* ---------- הכנת הטאבלט: הרשאות מראש ---------- */
 $('bPerm').onclick = async ()=>{
@@ -673,6 +740,7 @@ function refreshHeader(){
   $('hdrTitle').innerHTML = esc(docTitle(DOC.data.header))+'<small>'+DOC.data.header.date+' · סבב '+activeRound+(DOC.data.hide_numbers ? ' · מספרים מוסתרים' : '')+'</small>';
 }
 function openMain(){
+  taskAct = -1; $('taskPanel').hidden = true;
   takePending();
   migrateDoc(DOC.data);
   if(DOC.data.photo_mode) lineMode = true; else lineMode = false;
@@ -687,6 +755,7 @@ function openMain(){
   fit();
   draw();
   loadDocImages();
+  renderTask();
 }
 $('bHome').onclick = ()=>{ closeDimBox(); closePhotoBox(); flushSave(); showScreen('screenStart'); DOC = null; refreshStartLists(); };
 $('bChecklist').onclick = openChecklist;
@@ -1665,7 +1734,9 @@ function meterData(bytes){
 function meterText(cm){ return cmToUnit(cm)+' '+(SET.units==='mm'?'מ״מ':'ס״מ'); }
 function meterValue(cm){
   if(!DOC || $('screenMain').hidden){ toast('התקבלה מידה '+meterText(cm)+' — לפתוח מדידה'); return; }
-  if(quick && (quick.kind==='wall' || quick.kind==='height')){
+  if(!$('taskPanel').hidden && taskAct>=0){
+    toast(taskRows()[taskAct].l+': '+meterText(cm)); taskSet(taskAct, cm, 'meter');
+  } else if(quick && (quick.kind==='wall' || quick.kind==='height')){
     const {kind, ref} = quick; closeQuick(); meterApply(kind, ref, cm);
   } else {
     meter.pending = cm; $('meterVal').textContent = meterText(cm)+' — להקיש על קו'; $('meterBar').hidden = false;
@@ -1882,7 +1953,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '29.12.2026 ב';
+const APP_VERSION = '29.12.2026 ג';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
@@ -1970,6 +2041,19 @@ function renderExportPDF(){
   // מקרא
   doc.setFontSize(8); doc.setTextColor('#555555');
   T(legendText(d), PW-M, PH-M+2, {align:'right'});
+  if(d.task){
+    let y = 0;
+    const head = ()=>{ doc.addPage(); doc.setFontSize(14); doc.setTextColor('#23282D'); T('רשימת מידות · '+docTitle(d.header), PW-M, M+4, {align:'right'}); y = M+16; };
+    head();
+    for(const x of d.task){
+      if(y > PH-M) head();
+      const diff = x.cm!=null && x.p!=null && Math.abs(x.cm-x.p) > 1;
+      doc.setFontSize(11); doc.setTextColor('#23282D'); T(x.l, PW-M, y, {align:'right'});
+      doc.setTextColor(x.cm==null ? '#9AA2AA' : diff ? '#B9382B' : '#14624F'); T(x.cm!=null ? String(fmtNum(x.cm)) : 'לא נמדד', PW-M-150, y, {align:'right'});
+      doc.setTextColor('#7C858E'); if(x.p!=null) T('בתוכנית '+fmtNum(x.p), PW-M-185, y, {align:'right'});
+      y += 8;
+    }
+  }
   return doc.output('blob');
 }
 function renderExportPNG(){
@@ -2021,8 +2105,8 @@ if('serviceWorker' in navigator){
 
 /* ---------- אתחול ---------- */
 window.addEventListener('error', e=>{ try{ toast('שגיאה: '+(e.message||'לא ידועה')); }catch(_){} });
-$('verLbl').textContent = 'גרסה '+APP_VERSION+' · מדידה על תמונה';
-openDB().then(refreshStartLists);
+$('verLbl').textContent = 'גרסה '+APP_VERSION+' · רשימת מה למדוד';
+openDB().then(refreshStartLists).then(importTasks);
 </script>
 </body>
 </html>
