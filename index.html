@@ -215,6 +215,12 @@
   <div class="card">
     <button class="go big" id="bNew">מדידה חדשה</button>
   </div>
+  <div class="card" id="setupCard">
+    <b>הכנת הטאבלט (פעם אחת)</b>
+    <button class="ghost big" id="bPerm" style="margin-top:8px">1. אישור מצלמה, מיקרופון ושמירה</button>
+    <button class="ghost big" id="bPermMeter" style="margin-top:8px">2. חיבור מד הלייזר</button>
+    <div class="hint" id="permState"></div>
+  </div>
   <div class="card">
     <div class="row" style="margin-bottom:6px"><b style="flex:1">להמשיך מדידה</b></div>
     <div id="listContinue"></div>
@@ -233,7 +239,8 @@
   <div class="topbar"><button class="ghost" id="bNewBack">חזרה</button><h1>מדידה חדשה</h1></div>
   <div class="card">
     <div class="field"><label>לקוח · קומה · פריט / חדר / קיר</label><input id="nTitle" placeholder="למשל: נרקיס קומה 2 נ3" autocomplete="off"></div>
-    <button class="go big" id="bNewStart">התחלת מדידה</button>
+    <button class="go big" id="bNewPhoto">📷 לצלם ולמדוד על התמונה</button>
+    <button class="ghost big" id="bNewStart" style="margin-top:10px">דף ריק (שרטוט)</button>
   </div>
 </div>
 
@@ -356,7 +363,7 @@
 <div id="screenClose" hidden>
   <div class="topbar"><button class="ghost" id="bCloseBack">חזרה</button><h1>סיים ושלח</h1></div>
   <div class="card">
-    <b>סיכום רשימת בדיקה</b>
+    <b>סיכום רשימת בדיקה</b> <span class="hint">להקיש כדי לסמן</span>
     <div id="closeChecklist"></div>
   </div>
   <div class="card">
@@ -565,13 +572,38 @@ $('bNewBack').onclick = ()=> showScreen('screenStart');
 $('bSettings').onclick = ()=>{ renderSettings(); showScreen('screenSettings'); };
 $('nTitle').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); $('bNewStart').click(); } });
 
-$('bNewStart').onclick = ()=>{
+function startMeasure(photo){
   // שדה אחד בלבד (עידן 16.9): „נרקיס קומה 2 נ3”. סוג-חלל הוצא; client/space נשמרים לתאימות לסכימה.
   const title = $('nTitle').value.trim() || 'מדידה';
   const device = (navigator.userAgent.match(/SM-\w+|iPhone|iPad|Android/)||['מכשיר'])[0];
   DOC = newDoc({title, client:title, space:'', space_type:'other', what_we_build:'', date:todayStr(), device});
   activeRound = 1;
+  if(photo){
+    DOC.data.photo_mode = true;
+    openMain();
+    camWallId = null; $('fileCam').click();   // באותה לחיצה, אחרת הדפדפן חוסם את המצלמה
+    idbPut('docs', DOC);
+    return;
+  }
   idbPut('docs', DOC).then(()=>{ openMain(); toast('מדידה חדשה נפתחה'); });
+}
+$('bNewStart').onclick = ()=> startMeasure(false);
+$('bNewPhoto').onclick = ()=> startMeasure(true);
+
+/* ---------- הכנת הטאבלט: הרשאות מראש ---------- */
+$('bPerm').onclick = async ()=>{
+  const out = [];
+  for(const [kind,label] of [['video','מצלמה'],['audio','מיקרופון']]){
+    try{ const st = await navigator.mediaDevices.getUserMedia({[kind]:true}); st.getTracks().forEach(t=>t.stop()); out.push(label+' ✓'); }
+    catch(_){ out.push(label+' ✗'); }
+  }
+  try{ out.push((await navigator.storage.persist()) ? 'שמירה קבועה ✓' : 'שמירה רגילה (להוסיף למסך הבית)'); }catch(_){}
+  $('permState').textContent = out.join(' · ');
+};
+$('bPermMeter').onclick = async ()=>{
+  if(!navigator.bluetooth){ $('permState').textContent = 'הדפדפן לא תומך בבלוטות׳. לפתוח בכרום.'; return; }
+  if(!meter.live) await $('bMeter').onclick();
+  $('permState').textContent = meter.live ? 'המד מחובר ✓' : 'המד לא מחובר';
 };
 
 /* ================= הגדרות ================= */
@@ -643,6 +675,7 @@ function refreshHeader(){
 function openMain(){
   takePending();
   migrateDoc(DOC.data);
+  if(DOC.data.photo_mode) lineMode = true; else lineMode = false;
   history = []; redoStack = [];   // היסטוריה היא של מסמך אחד
   applyToolVisibility();
   refreshHeader();
@@ -820,6 +853,16 @@ $('fileCam').onchange = e=>{
       const wl = wallId ? DOC.data.walls.find(x=>x.id===wallId) : null;
       if(wl){ const a=nodePos(wl.from), b=nodePos(wl.to); cx=(a.x+b.x)/2; cy=(a.y+b.y)/2; wl.photos.push(pid); }
       const fname = sanitizeFile(docTitle(DOC.data.header))+'_'+(wallId ? 'wall'+wallId : 'photo'+(DOC.data.photos.length+1))+'.jpg';
+      if(DOC.data.photo_mode && !wl){
+        const b = bbox();
+        const pw = 1000, ph = Math.round(pw*im.height/im.width);
+        const y = b ? Math.round(b.y1+60) : 0;
+        DOC.data.photos.push({file:fname, wall:null, taken:new Date().toISOString(), _photoId:pid, at:[0,y], w:pw, h:ph, opacity:1, locked:true, _round:activeRound});
+        lineMode = true; setTool('draw');
+        scheduleSave(); view.s = Math.min((r.width-20)/pw, (r.height-20)/ph); view.ox = (r.width-pw*view.s)/2; view.oy = (r.height-ph*view.s)/2 - y*view.s; draw();
+        toast('לגרור קו על מה שמודדים, ואז ללחוץ במד');
+        return;
+      }
       DOC.data.photos.push({file:fname, wall:wallId, taken:new Date().toISOString(), _photoId:pid,
         at:[Math.round(cx-w/2), Math.round(cy-h/2)], w:Math.round(w), h:Math.round(h), opacity:0.6, locked:false, _round:activeRound});
       scheduleSave(); draw();
@@ -939,7 +982,7 @@ function drawScene(c, v, w, h, opts={}){
   c.fillRect(0,0,w,h);
   c.translate(v.ox, v.oy); c.scale(v.s, v.s);
 
-  if(opts.grid !== false && SET.showGrid !== false && !gridStep(v).hide){
+  if(opts.grid !== false && SET.showGrid !== false && !(DOC && DOC.data.photo_mode) && !gridStep(v).hide){
     // גריד בקווים (עידן 16.9): אינסופי, צעד לפי זום; אחרי קנה-מידה — בס״מ. מצויר בקואורדינטות-מסך על חצי-פיקסל (חד בשמש).
     const g = gridStep(v), step = g.step;
     const S = wx => Math.round((wx*v.s + v.ox)*DPR)/DPR + 0.5/DPR, Y = wy => Math.round((wy*v.s + v.oy)*DPR)/DPR + 0.5/DPR;
@@ -994,7 +1037,7 @@ function drawScene(c, v, w, h, opts={}){
   c.strokeStyle = '#23282D'; c.lineWidth = 3/v.s;
   for(const wl of DOC.data.walls){
     const a = nodePos(wl.from), b = nodePos(wl.to);
-    c.strokeStyle = wl._round>1 ? '#7B4FA3' : '#23282D';
+    c.strokeStyle = wl._round>1 ? '#7B4FA3' : DOC.data.photo_mode ? '#E5311E' : '#23282D';
     c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke();
     wallLabel(c, v, wl, a, b);
   }
@@ -1122,6 +1165,7 @@ function onHold(){
   if(navigator.vibrate) navigator.vibrate(25);
   draw();
 }
+function strokeSpan(p){ let m=0; for(const q of p){ const d=Math.hypot(q[0]-p[0][0], q[1]-p[0][1]); if(d>m) m=d; } return m*view.s; }
 function resetPtr(){ start=null; preview=null; previewStroke=null; drawingInk=false; holdLine=null; erasing=null; moving=null; clearTimeout(holdT); }
 
 cv.addEventListener('pointerdown', e=>{
@@ -1202,7 +1246,7 @@ function endPtr(e){
   if(drawingInk){
     drawingInk=false;
     if(holdLine){ const hl=holdLine; holdLine=null; preview=null; addWall(hl.a, hl.b); }
-    else if(previewStroke && previewStroke.length>2 && moved>6){
+    else if(previewStroke && previewStroke.length>1 && (strokeSpan(previewStroke)>6 || (e.pointerType==='pen' && !nearestWallToPoint(w, 18/view.s) && !hitTestText(w) && !hitTestHeight(w) && meter.pending==null))){
       pushHistory();
       DOC.data.ink.push({color: roundColor(), mode:'pen', tool:'pen', points: previewStroke.map(p=>[Math.round(p[0]*10)/10,Math.round(p[1]*10)/10]), near_wall:null, _round:activeRound});
       scheduleSave();
@@ -1328,7 +1372,7 @@ function nearNode(w){
   for(const n of DOC.data.nodes){ const d=Math.hypot(n.x-w.x,n.y-w.y); if(d<bd){bd=d;best=n;} }
   return best;
 }
-function gridPt(w){ if(SET.gridSnap===false) return {x:w.x,y:w.y}; const g=gridStep(view).snap; return {x:Math.round(w.x/g)*g, y:Math.round(w.y/g)*g}; }
+function gridPt(w){ if(SET.gridSnap===false || (DOC && DOC.data.photo_mode)) return {x:w.x,y:w.y}; const g=gridStep(view).snap; return {x:Math.round(w.x/g)*g, y:Math.round(w.y/g)*g}; }
 function snapPt(w){ const hit=nearNode(w); return hit ? {x:hit.x,y:hit.y} : gridPt(w); }
 function snapEnd(a,w){
   let pos={x:w.x,y:w.y};
@@ -1380,7 +1424,8 @@ function wallCm(wl){
 }
 function applyWallLength(wl, cm, raw){
   const px = wallPx(wl);
-  if(!DOC.data.scale_cm_per_px){
+  if(DOC.data.photo_mode){ /* על תמונה הקו נשאר במקומו */ }
+  else if(!DOC.data.scale_cm_per_px){
     DOC.data.scale_cm_per_px = cm/px;      // המידה הראשונה קובעת את קנה-המידה של הדף
     toast('קנה-המידה נקבע לפי קיר '+wl.id+'. מעכשיו כל קו מקבל מידה');
   } else {
@@ -1739,7 +1784,7 @@ function runChecks(){
   // R2: אין אף H= בדף
   if(SET.rule_R2 && d.heights.length===0) found.push({rule:'R2', message:'לא נרשם גובה בדף (H=)', target:null});
   // R3: חדר לא סגור
-  if(SET.rule_R3 && d.walls.length>=2){
+  if(SET.rule_R3 && !d.photo_mode && d.walls.length>=2){
     const deg = {};
     for(const w of d.walls){ deg[w.from]=(deg[w.from]||0)+1; deg[w.to]=(deg[w.to]||0)+1; }
     const open = Object.values(deg).some(v=>v===1);
@@ -1794,12 +1839,21 @@ $('bClose2').onclick = ()=>{
   showScreen('screenClose');
 };
 $('bCloseBack').onclick = ()=> showScreen('screenMain');
+let exportReady = null, exportJob = 0;
+function prepareExport(){
+  const job = ++exportJob; exportReady = null;
+  $('bExportShare').textContent = 'מכין קבצים...';
+  buildExport().then(x=>{ if(job!==exportJob) return; exportReady = x; $('bExportShare').textContent = 'שליחה בוואטסאפ / דרופבוקס'; })
+    .catch(err=>{ console.error(err); if(job===exportJob) $('bExportShare').textContent = 'שליחה בוואטסאפ / דרופבוקס'; });
+}
 function renderCloseScreen(){
+  prepareExport();
   const cl = $('closeChecklist'); cl.innerHTML='';
   if(!SET.checklistOnClose || !DOC.data.checklist.length){ cl.innerHTML='<div class="empty">כבוי בהגדרות</div>'; }
   else for(const it of DOC.data.checklist){
     const row = document.createElement('div'); row.className='clitem';
     row.innerHTML = `<span class="txt">${esc(it.item)}</span><span class="st ${it.state}">${stLabel(it.state)}</span>`;
+    row.onclick = ()=>{ const o=['open','done','return_later','not_relevant']; it.state=o[(o.indexOf(it.state)+1)%o.length]; scheduleSave(); renderCloseScreen(); };
     cl.appendChild(row);
   }
   const rt = $('closeReturns'); rt.innerHTML='';
@@ -1828,7 +1882,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '29.12.2026 א';
+const APP_VERSION = '29.12.2026 ב';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
@@ -1940,10 +1994,11 @@ function renderExportPNG(){
   });
 }
 $('bExportShare').onclick = async ()=>{
-  const {jsonBlob, pngBlob, pdfBlob, jsonName, pngName, pdfName} = await buildExport();
+  if(!exportReady){ toast('הקבצים עוד בהכנה, לנסות שוב בעוד רגע'); return; }
+  const {jsonBlob, pngBlob, pdfBlob, jsonName, pngName, pdfName} = exportReady;
   const files = [
     new File([pngBlob], pngName, {type:'image/png'}),
-    new File([jsonBlob], jsonName, {type:'application/json'}),
+    new File([jsonBlob], jsonName+'.txt', {type:'text/plain'}),
   ];
   if(pdfBlob) files.unshift(new File([pdfBlob], pdfName, {type:'application/pdf'}));
   if(navigator.canShare && navigator.canShare({files})){
@@ -1955,7 +2010,7 @@ $('bExportShare').onclick = async ()=>{
   if(pdfBlob){ $('lnkPdf').href = URL.createObjectURL(pdfBlob); $('lnkPdf').download = pdfName; }
   $('lnkPng').href = URL.createObjectURL(pngBlob); $('lnkPng').download = pngName;
   $('lnkJson').href = URL.createObjectURL(jsonBlob); $('lnkJson').download = jsonName;
-  toast('שיתוף קבצים לא נתמך כאן — שמירה ידנית למטה');
+  toast('השיתוף לא עבד — לשמור מהקישורים למטה');
 };
 for(const id of ['lnkPdf','lnkPng','lnkJson']) $(id).addEventListener('click', ()=>{ if(DOC){ DOC.data.shared_at = new Date().toISOString(); DOC.data.shared_via='manual'; DOC.data.edited_after_share=false; scheduleSave(); } });
 
@@ -1966,7 +2021,7 @@ if('serviceWorker' in navigator){
 
 /* ---------- אתחול ---------- */
 window.addEventListener('error', e=>{ try{ toast('שגיאה: '+(e.message||'לא ידועה')); }catch(_){} });
-$('verLbl').textContent = 'גרסה '+APP_VERSION+' · מד לייזר';
+$('verLbl').textContent = 'גרסה '+APP_VERSION+' · מדידה על תמונה';
 openDB().then(refreshStartLists);
 </script>
 </body>
