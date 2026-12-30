@@ -2,7 +2,7 @@
 // לקח 16.9.2026: cache-first עם שם קבוע הגיש גרסה ישנה לנצח. לכן:
 //   1. index.html (וניווט) = רשת-קודם, מטמון רק כשאין רשת.
 //   2. שם-המטמון משתנה בכל פרסום ⇐ המטמון הישן נמחק ב-activate.
-const CACHE = 'miki-measure-2026-12-29g';
+const CACHE = 'miki-measure-2026-12-30a';
 const CORE = [
   './',
   './index.html',
@@ -49,6 +49,9 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
+
+  // דפי בדיקה: תמיד מהרשת, בלי מטמון
+  if (url.pathname.endsWith('.html')) return;
 
   // שאר קבצי האפליקציה (אייקונים, manifest): מטמון-קודם
   e.respondWith(
