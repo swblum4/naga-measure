@@ -324,6 +324,7 @@
       <span id="tDrawLbl">עט</span>
     </button>
     <button id="tEraser"><svg viewBox="0 0 24 24"><path d="M5 15l8-8 6 6-5 5H9z"/><path d="M4 20h16"/></svg>מחק</button>
+    <button id="bCam"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg>מצלמה</button>
     <span class="tsep"></span>
     <span class="swatch" style="background:#23282D" data-c="#23282D"></span>
     <span class="swatch" style="background:#B0392E" data-c="#B0392E"></span>
@@ -336,7 +337,6 @@
     <span class="tsep"></span>
     <button id="tSnap" class="tog on"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 10h16M4 16h16M10 4v16M16 4v16"/></svg>גריד</button>
     <button id="bFit"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/><path d="M10.5 7v7M7 10.5h7"/></svg>הצג הכל</button>
-    <button id="bCam"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3"/></svg>מצלמה</button>
     <span class="tsep"></span>
     <button id="tAuto" class="tog on" title="חלונית מידה אחרי כל קו ישר"><svg viewBox="0 0 24 24"><path d="M4 18L20 6"/><rect x="8" y="9" width="8" height="6" rx="1.5" fill="#fff"/><path d="M11 12h2" stroke-width="2"/></svg>מידה אחרי קו</button>
     <button id="tNums" class="tog on" title="הצגת המספרים במסמך"><svg viewBox="0 0 24 24"><text x="2.5" y="16.5" font-size="11" font-weight="700" fill="currentColor" stroke="none">123</text></svg>מספרים</button>
@@ -2035,7 +2035,7 @@ async function buildExport(){
 }
 
 /* ---------- PDF וקטורי: jsPDF מקומי + Heebo מוטמע (עידן 16.9) ---------- */
-const APP_VERSION = '29.12.2026 ו';
+const APP_VERSION = '30.12.2026 א';
 function visualRTL(s, mirror=true){
   // jsPDF מצייר גליפים משמאל לימין בסדר לוגי, בלי בידי. פסקה בכיוון RTL:
   // H = עברית · L = לטינית/ספרות · ניטרל = L רק אם כלוא בין L ל-L, אחרת H.
