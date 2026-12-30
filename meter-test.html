@@ -16,11 +16,13 @@
 </head>
 <body>
 <h1>בדיקת חיבור למד הלייזר</h1>
-<p>1. להדליק את המד וללחוץ בו על כפתור הבלוטות׳. 2. ללחוץ כאן „חבר מד” ולבחור את המכשיר. 3. למדוד כמה פעמים בכפתור האדום. 4. לשלוח צילום מסך.</p>
+<p>להדליק את המד וללחוץ בו על כפתור הבלוטות׳, ואז „חבר מד”. אחרי כל בדיקה ממשיכים, היומן נשמר. בסוף: „העתקת היומן” ולהדביק בצ׳אט.</p>
 <button id="bScan">חבר מד</button>
 <button id="bAll" class="alt">המד לא ברשימה? הצג את כל המכשירים</button>
 <div id="state">לא מחובר</div>
 <div id="big">—</div>
+<label style="display:block;margin:6px 0"><input type="checkbox" id="cAuto"> להתחבר מחדש לבד (התיקון המוצע)</label>
+<label style="display:block;margin:6px 0 12px"><input type="checkbox" id="cWake"> להשאיר את המסך דולק</label>
 <button id="bCopy" class="alt">העתקת היומן</button>
 <div id="log"></div>
 <script>
@@ -28,7 +30,11 @@ const SVC='02a6c0d0-0451-4000-b000-fb3210111989', CHR='02a6c0d1-0451-4000-b000-f
 const AUTOSYNC=[0xC0,0x55,0x02,0x01,0x00,0x1A];
 const $=id=>document.getElementById(id);
 const hex=a=>Array.from(a,b=>b.toString(16).padStart(2,'0')).join(' ');
-const log=t=>{ $('log').textContent += t+'\n'; $('log').scrollTop=1e9; };
+const stamp=()=>new Date().toTimeString().slice(0,8);
+const LK='meter_test_log';
+$('log').textContent = sessionStorage.getItem(LK)||'';
+const log=t=>{ $('log').textContent += stamp()+' '+t+'\n'; sessionStorage.setItem(LK,$('log').textContent); $('log').scrollTop=1e9; };
+let dev=null, hiddenAt=0, busy=false, timer=null, wake=null;
 const state=t=>{ $('state').textContent=t; log('# '+t); };
 function crc8(b){ let c=0xAA; for(const x of b){ c^=x; for(let i=0;i<8;i++) c = c&0x80 ? ((c<<1)^0xA6)&255 : (c<<1)&255; } return c; }
 let buf=[], count=0;
@@ -49,26 +55,53 @@ function onData(bytes){
     }
   }
 }
+async function openLink(){
+  const t0=Date.now();
+  const server = await dev.gatt.connect();
+  const ch = await (await server.getPrimaryService(SVC)).getCharacteristic(CHR);
+  ch.oncharacteristicvaluechanged = e=>onData(new Uint8Array(e.target.value.buffer));
+  buf=[];
+  await ch.startNotifications();
+  await (ch.writeValueWithResponse ? ch.writeValueWithResponse(new Uint8Array(AUTOSYNC)) : ch.writeValue(new Uint8Array(AUTOSYNC)));
+  state('מחובר ✓ ('+(Date.now()-t0)+' אלפיות שנייה). למדוד בכפתור האדום');
+}
+async function reconnect(why){
+  clearTimeout(timer);
+  if(!dev || busy || !$('cAuto').checked || document.visibilityState!=='visible' || dev.gatt.connected) return;
+  busy=true; log('~ ניסיון חיבור ('+why+')');
+  try{ await openLink(); }
+  catch(e){ log('~ נכשל: '+e.name+' · '+e.message); timer=setTimeout(()=>reconnect('חוזר'),3000); }
+  busy=false;
+}
 async function connect(all){
   if(!navigator.bluetooth){ state('הדפדפן הזה לא תומך בבלוטות׳. לפתוח בכרום בטאבלט.'); return; }
   try{
-    state('מחפש...');
-    const dev = await navigator.bluetooth.requestDevice(all ? {acceptAllDevices:true, optionalServices:[SVC]} : {filters:[{services:[SVC]},{namePrefix:'Bosch'},{namePrefix:'GLM'}], optionalServices:[SVC]});
+    state('מחפש...'); clearTimeout(timer);
+    dev = await navigator.bluetooth.requestDevice(all ? {acceptAllDevices:true, optionalServices:[SVC]} : {filters:[{services:[SVC]},{namePrefix:'Bosch'},{namePrefix:'GLM'}], optionalServices:[SVC]});
     log('# device: '+(dev.name||'(בלי שם)'));
-    dev.addEventListener('gattserverdisconnected',()=>state('המד התנתק'));
-    const server = await dev.gatt.connect();
-    const ch = await (await server.getPrimaryService(SVC)).getCharacteristic(CHR);
-    ch.addEventListener('characteristicvaluechanged', e=>onData(new Uint8Array(e.target.value.buffer)));
-    buf=[];
-    await ch.startNotifications();
-    await (ch.writeValueWithResponse ? ch.writeValueWithResponse(new Uint8Array(AUTOSYNC)) : ch.writeValue(new Uint8Array(AUTOSYNC)));
-    log('> '+hex(AUTOSYNC));
-    state('מחובר ✓ למדוד בכפתור האדום');
+    dev.addEventListener('gattserverdisconnected',()=>{ state('המד התנתק'+(document.visibilityState==='visible'?'':' (כשהדף ברקע)')); timer=setTimeout(()=>reconnect('אחרי ניתוק'),1000); });
+    await openLink(); keepAwake();
   }catch(e){ state('לא התחבר: '+e.name+' · '+e.message); }
 }
+async function keepAwake(){
+  try{
+    if($('cWake').checked && navigator.wakeLock && document.visibilityState==='visible'){ wake=await navigator.wakeLock.request('screen'); log('# המסך יישאר דולק'); }
+    else if(!$('cWake').checked && wake){ await wake.release(); wake=null; log('# שמירת המסך בוטלה'); }
+  }catch(e){ log('! לא ניתן להשאיר מסך דולק: '+e.message); }
+}
+$('cWake').onchange=keepAwake;
+$('cAuto').onchange=()=>{ log('# חיבור מחדש אוטומטי: '+($('cAuto').checked?'פעיל':'כבוי')); reconnect('הופעל'); };
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){ hiddenAt=Date.now(); log('- יצאו מהדף'); return; }
+  log('+ חזרו לדף אחרי '+Math.round((Date.now()-hiddenAt)/1000)+' שניות. חיבור לפי הדפדפן: '+(dev?(dev.gatt.connected?'מחובר':'מנותק'):'אין מכשיר'));
+  keepAwake(); reconnect('חזרה לדף');
+});
+document.addEventListener('freeze',()=>log('- הדף הוקפא'));
+document.addEventListener('resume',()=>log('+ הדף הופשר'));
 $('bScan').onclick=()=>connect(false);
 $('bAll').onclick=()=>connect(true);
 $('bCopy').onclick=()=>navigator.clipboard.writeText($('log').textContent).then(()=>state('היומן הועתק'));
+log('# הדף נטען'+(document.wasDiscarded?' אחרי שאנדרואיד סגר אותו':''));
 log('# '+navigator.userAgent);
 </script>
 </body>
